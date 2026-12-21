@@ -110,8 +110,8 @@ code { background:var(--card); padding:1px 5px; border-radius:5px; font-size:13p
 <dialog id="sd">
   <b>Ajustes</b>
   <label>Objetivo diario (kcal)</label><input id="sg" type="number" inputmode="numeric">
-  <label>Clave de API de Anthropic (para analizar fotos; solo se guarda en este dispositivo)</label>
-  <input id="sk" type="password" autocomplete="off" placeholder="sk-ant-…">
+  <label>Clave de API para analizar fotos: Gemini (gratis, aistudio.google.com) o Claude (sk-ant…). Solo se guarda en este dispositivo</label>
+  <input id="sk" type="password" autocomplete="off" placeholder="AIza… o sk-ant-…">
   <label>Siri / Atajos</label>
   <div class="note">En la app Atajos: <i>Pedir entrada</i> → <i>Abrir URL</i>:<br>
     buscar: <code id="u1"></code><br>apuntar directo: <code id="u2"></code></div>
@@ -270,19 +270,25 @@ function showAI() {
   $("#res").innerHTML = AI.length ? '<div class="note">Estimado por IA: toca cada alimento y ajusta los gramos.</div><ul id="or"></ul>' : "";
   if (AI.length) rows($("#or"), AI);
 }
-$("#photo").onclick = () => localStorage.getItem("cal.key") ? $("#pf").click() : alert("Para analizar fotos pega tu clave de API de Anthropic en ⚙ Ajustes.");
+// La clave decide el servicio: sk-ant… → Claude (Haiku, de pago); si no → Gemini (tiene plan gratuito).
+async function ask(key, data) {
+  const claude = key.startsWith("sk-ant");
+  const res = await fetch(claude ? "https://api.anthropic.com/v1/messages" : "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent", {
+    method: "POST",
+    headers: claude ? { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" } : { "content-type": "application/json", "x-goog-api-key": key },
+    body: JSON.stringify(claude
+      ? { model: "claude-haiku-5-5", max_tokens: 1000, messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data } }, { type: "text", text: PROMPT }] }] }
+      : { contents: [{ parts: [{ inline_data: { mime_type: "image/jpeg", data } }, { text: PROMPT }] }], generationConfig: { responseMimeType: "application/json" } }),
+  });
+  const j = await res.json(); if (!res.ok) throw new Error(j.error?.message || res.status);
+  return claude ? j.content[0].text : j.candidates[0].content.parts[0].text;
+}
+$("#photo").onclick = () => localStorage.getItem("cal.key") ? $("#pf").click() : alert("Para analizar fotos pega una clave de API (Gemini gratis o Claude) en ⚙ Ajustes.");
 $("#pf").onchange = async ev => {
   const file = ev.target.files[0]; ev.target.value = ""; if (!file) return;
   $("#q").value = ""; $("#res").innerHTML = '<div class="note">Analizando foto…</div>';
   try {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-api-key": localStorage.getItem("cal.key"), "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
-      body: JSON.stringify({ model: "claude-haiku-5-5", max_tokens: 1000, messages: [{ role: "user", content: [
-        { type: "image", source: { type: "base64", media_type: "image/jpeg", data: await shrink(file) } }, { type: "text", text: PROMPT }] }] }),
-    });
-    const j = await res.json(); if (!res.ok) throw new Error(j.error?.message || res.status);
-    const o = JSON.parse(j.content[0].text.match(/\{[\s\S]*\}/)[0]);
+    const o = JSON.parse((await ask(localStorage.getItem("cal.key"), await shrink(file))).match(/\{[\s\S]*\}/)[0]);
     AI = o.items.filter(i => i.grams > 0).map(i => ({ ai: true, n: i.name, u: i.grams, k: i.kcal / i.grams * 100, p: i.p / i.grams * 100, c: i.c / i.grams * 100, f: i.f / i.grams * 100, s: "est" }));
     if (!AI.length) $("#res").innerHTML = '<div class="note">No he reconocido comida en la foto.</div>'; else showAI();
   } catch (e) { AI = []; $("#res").innerHTML = `<div class="note">No se pudo analizar la foto: ${esc(e.message || e)}</div>`; }
