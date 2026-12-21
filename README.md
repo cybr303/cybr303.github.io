@@ -80,6 +80,15 @@ a mano y cambiar los valores.
 El proyecto aparece automáticamente en el carrusel (si hay pocos, se repiten hasta
 llenarlo), en los filtros, en el contador de "Sobre mí" y en la navegación de las fichas.
 
+## Cal (app personal de calorías)
+
+`cal/` es una web app aparte (HTML/JS puro, datos en `localStorage`, sin backend), instalable:
+en el móvil abre `https://cybr303.github.io/cal/` → Compartir → **Añadir a pantalla de inicio**.
+Busca en Open Food Facts (o por código de barras escrito), tiene estimaciones de restaurante,
+comidas y recetas propias, frecuentes/recientes y funciona sin conexión. Cada dato muestra su
+confianza (✓ propio/oficial, ◐ comunidad, ! dudoso, ~ estimado). Atajos de Siri: ver ⚙ dentro de la app.
+Datos oficiales de una cadena: añade una línea `E("Nombre", gramos, kcal, prot, hidr, grasa, "oficial")` a `BUILTIN` en `cal/index.html`.
+
 ## Datos que se actualizan solos
 
 - Año del copyright: `© <copyrightStart>–<año actual>`.
