@@ -67,7 +67,7 @@ code { background:var(--card); padding:1px 5px; border-radius:5px; font-size:13p
     <small class="num" id="mac"></small>
   </div>
 
-  <div class="row" style="margin-top:0"><input id="q" type="search" placeholder="Busca o escribe un código de barras…" autocomplete="off" enterkeyhint="search"><button id="scan" aria-label="Escanear código de barras">📷</button></div>
+  <div class="row" style="margin-top:0"><input id="q" type="search" placeholder="Busca o escribe un código de barras…" autocomplete="off" enterkeyhint="search"><button id="scan" aria-label="Escanear código de barras">📷</button><button id="photo" aria-label="Analizar foto de comida">🍽</button><input id="pf" type="file" accept="image/*" capture="environment" hidden></div>
   <div class="row"><button id="mine">+ Comida mía</button><button id="rec">+ Receta</button></div>
   <div id="rb"></div>
   <div id="res"></div>
@@ -110,6 +110,8 @@ code { background:var(--card); padding:1px 5px; border-radius:5px; font-size:13p
 <dialog id="sd">
   <b>Ajustes</b>
   <label>Objetivo diario (kcal)</label><input id="sg" type="number" inputmode="numeric">
+  <label>Clave de API de Anthropic (para analizar fotos; solo se guarda en este dispositivo)</label>
+  <input id="sk" type="password" autocomplete="off" placeholder="sk-ant-…">
   <label>Siri / Atajos</label>
   <div class="note">En la app Atajos: <i>Pedir entrada</i> → <i>Abrir URL</i>:<br>
     buscar: <code id="u1"></code><br>apuntar directo: <code id="u2"></code></div>
@@ -254,6 +256,38 @@ $("#scan").onclick = async () => {
 $("#cx").onclick = () => $("#cd").close();
 $("#cd").addEventListener("close", () => zr?.reset());
 
+// Foto de comida: la analiza Claude (Haiku) con tu propia clave; el resultado siempre sale como "Estimado".
+let AI = [];
+const PROMPT = 'Analiza esta foto de comida. Identifica cada alimento o plato visible, estima el peso en gramos de la porción que se ve y sus calorías y macros TOTALES de esa porción. Responde SOLO con JSON: {"items":[{"name":"","grams":0,"kcal":0,"p":0,"c":0,"f":0}]}. Nombres en español, sin texto extra.';
+async function shrink(file) {
+  const bm = await createImageBitmap(file), k = Math.min(1, 1024 / Math.max(bm.width, bm.height));
+  const c = document.createElement("canvas"); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k);
+  c.getContext("2d").drawImage(bm, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", .8).split(",")[1];
+}
+function showAI() {
+  $("#fq").hidden = !!AI.length || $("#fq").hidden;
+  $("#res").innerHTML = AI.length ? '<div class="note">Estimado por IA: toca cada alimento y ajusta los gramos.</div><ul id="or"></ul>' : "";
+  if (AI.length) rows($("#or"), AI);
+}
+$("#photo").onclick = () => localStorage.getItem("cal.key") ? $("#pf").click() : alert("Para analizar fotos pega tu clave de API de Anthropic en ⚙ Ajustes.");
+$("#pf").onchange = async ev => {
+  const file = ev.target.files[0]; ev.target.value = ""; if (!file) return;
+  $("#q").value = ""; $("#res").innerHTML = '<div class="note">Analizando foto…</div>';
+  try {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": localStorage.getItem("cal.key"), "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
+      body: JSON.stringify({ model: "claude-haiku-5-5", max_tokens: 1000, messages: [{ role: "user", content: [
+        { type: "image", source: { type: "base64", media_type: "image/jpeg", data: await shrink(file) } }, { type: "text", text: PROMPT }] }] }),
+    });
+    const j = await res.json(); if (!res.ok) throw new Error(j.error?.message || res.status);
+    const o = JSON.parse(j.content[0].text.match(/\{[\s\S]*\}/)[0]);
+    AI = o.items.filter(i => i.grams > 0).map(i => ({ ai: true, n: i.name, u: i.grams, k: i.kcal / i.grams * 100, p: i.p / i.grams * 100, c: i.c / i.grams * 100, f: i.f / i.grams * 100, s: "est" }));
+    if (!AI.length) $("#res").innerHTML = '<div class="note">No he reconocido comida en la foto.</div>'; else showAI();
+  } catch (e) { AI = []; $("#res").innerHTML = `<div class="note">No se pudo analizar la foto: ${esc(e.message || e)}</div>`; }
+};
+
 // Cantidad
 function pick(x) {
   cur = x; $("#gn").textContent = x.n; $("#gb").innerHTML = badge(x.s);
@@ -270,7 +304,8 @@ $("#ok").onclick = () => {
   const e = mk(cur, g);
   if (cur.id?.startsWith("off:")) S.cache[cur.id] = cur;
   if (R) R.items.push(e); else (S.log[day] ||= []).push(e);
-  save(); $("#gd").close(); $("#q").value = ""; search(); render();
+  save(); $("#gd").close(); render();
+  if (cur.ai) { AI = AI.filter(x => x !== cur); showAI(); } else { $("#q").value = ""; search(); }
 };
 
 // Comida propia (crear / editar / borrar)
@@ -309,8 +344,8 @@ $("#rb").addEventListener("click", ev => {
 // Ajustes + copia de seguridad
 const base = location.origin + location.pathname;
 $("#u1").textContent = base + "?q=[texto]"; $("#u2").textContent = base + "?add=[nombre]&kcal=[kcal]";
-$("#cfg").onclick = () => { $("#sg").value = S.goal; $("#sd").showModal(); };
-$("#sx").onclick = () => { S.goal = +$("#sg").value || 2000; save(); $("#sd").close(); render(); };
+$("#cfg").onclick = () => { $("#sk").value = localStorage.getItem("cal.key") || ""; $("#sg").value = S.goal; $("#sd").showModal(); };
+$("#sx").onclick = () => { S.goal = +$("#sg").value || 2000; save(); $("#sk").value.trim() ? localStorage.setItem("cal.key", $("#sk").value.trim()) : localStorage.removeItem("cal.key"); $("#sd").close(); render(); };
 $("#ex").onclick = () => {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: "application/json" }));
   a.download = `cal-${today()}.json`; a.click();
