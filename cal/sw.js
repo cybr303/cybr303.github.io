@@ -1,6 +1,6 @@
 // Red primero (siempre la versión nueva si hay conexión), caché como respaldo sin conexión.
-const V = "cal-v1";
-const A = ["./", "manifest.webmanifest", "icon-192.png", "icon-180.png",
+const V = "cal-v2";
+const A = ["./", "manifest.webmanifest", "icon-192.png", "icon-180.png", "zxing.min.js",
   "../fonts/ibm-plex-sans-latin-400-normal.woff2", "../fonts/ibm-plex-sans-latin-600-normal.woff2",
   "../fonts/ibm-plex-mono-latin-500-normal.woff2"];
 self.addEventListener("install", e => e.waitUntil(caches.open(V).then(c => c.addAll(A)).then(() => self.skipWaiting())));
